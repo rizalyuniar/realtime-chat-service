@@ -15,6 +15,8 @@ Broadcast::routes([
     'middleware' => ['auth.jwt']
 ]);
 
+Route::post('/2fa/verify', [AuthController::class, 'verify2FA']);
+
 Route::middleware('auth.jwt')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -22,4 +24,8 @@ Route::middleware('auth.jwt')->group(function () {
     Route::post('/chat/send', [ChatController::class, 'sendMessage']);
     Route::get('/chat/{conversationId}', [ChatController::class, 'getMessages']);
     Route::get('/conversations', [ChatController::class, 'getConversations']);
+
+    Route::post('/2fa/setup', [AuthController::class, 'setup2FA']);
+    Route::post('/2fa/enable', [AuthController::class, 'enable2FA']);
+    Route::post('/2fa/disable', [AuthController::class, 'disable2FA']);
 });

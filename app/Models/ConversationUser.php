@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ConversationUser extends Pivot
 {
-    use SoftDeletes; // optional: kalau nanti mau soft-delete join user ke conversation
+    use SoftDeletes;
 
     protected $table = 'conversation_user';
 
@@ -23,7 +23,6 @@ class ConversationUser extends Pivot
         'deleted_at' => 'datetime',
     ];
 
-    // Relasi balik (opsional, berguna kalau butuh query dari pivot)
     public function user()
     {
         return $this->belongsTo(User::class);

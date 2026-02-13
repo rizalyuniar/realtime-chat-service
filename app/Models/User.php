@@ -63,6 +63,21 @@ class User extends Authenticatable implements JWTSubject
         return $this->hasMany(Message::class);
     }
 
+    public function getGoogle2faSecretAttribute($value)
+    {
+        return decrypt($value);
+    }
+
+    public function setGoogle2faSecretAttribute($value)
+    {
+        $this->attributes['google2fa_secret'] = encrypt($value);
+    }
+
+    public function has2FAEnabled(): bool
+    {
+        return $this->google2fa_enabled && $this->google2fa_secret;
+    }
+
     /**
      * Get the attributes that should be cast.
      *

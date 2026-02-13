@@ -14,9 +14,6 @@ use Illuminate\Validation\ValidationException;
 
 class ChatController extends Controller
 {
-    /**
-     * Kirim pesan ke user lain (private chat 1-1)
-     */
     public function sendMessage(Request $request): JsonResponse
     {
         try {
@@ -25,8 +22,7 @@ class ChatController extends Controller
                 'message'     => ['required', 'string', 'max:2000', 'min:1'],
             ]);
 
-            // Ambil ID pengirim (pengguna yang sedang login)
-            $senderId = Auth::id();  // atau Auth::user()->id
+            $senderId = Auth::id();
             if (! $senderId) {
                 return ApiResponse::error(
                     message: 'Pengguna tidak terautentikasi',
@@ -36,21 +32,16 @@ class ChatController extends Controller
             }
 
             $receiverId = $request->input('receiver_id');
-
-            // Ambil atau buat conversation private antara kedua user
             $conversation = Conversation::getOrCreatePrivate($senderId, $receiverId);
 
-            // Simpan pesan ke database
             $message = Message::create([
                 'conversation_id' => $conversation->id,
                 'user_id'         => $senderId,
                 'message'         => $request->input('message'),
             ]);
 
-            // Load relasi user (pengirim) untuk response yang lebih lengkap
             $message->load('user:id,name');
 
-            // Broadcast event ke channel conversation terkait
             broadcast(new MessageSent($message))->toOthers();
 
             return ApiResponse::success(
@@ -117,7 +108,7 @@ class ChatController extends Controller
                 ->latest()
                 ->take(50)
                 ->get()
-                ->reverse(); // urut dari lama ke baru
+                ->reverse();
 
             return ApiResponse::success(
                 message: 'Pesan berhasil dimuat',
@@ -142,9 +133,6 @@ class ChatController extends Controller
         }
     }
 
-    /**
-     * Ambil daftar semua conversation milik user yang login
-     */
     public function getConversations(): JsonResponse
     {
         try {

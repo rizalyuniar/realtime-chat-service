@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use App\Helpers\ApiResponse;
+use PragmaRX\Google2FA\Google2FA;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Http\JsonResponse;
 
 class AuthController extends Controller
 {
@@ -48,6 +52,19 @@ class AuthController extends Controller
         }
 
         $user = Auth::guard('api')->user();
+
+        if ($user->has2FAEnabled()) {
+            $tempToken = Str::random(40);
+            Cache::put('2fa_token_' . $tempToken, $token, 600); // 10 menit
+
+            return ApiResponse::success(
+                'Verifikasi 2FA diperlukan',
+                [
+                    '2fa_required' => true, // tambah field ini
+                    'temp_token' => $tempToken, // untuk verifikasi OTP
+                ]
+            );
+        }
 
         return ApiResponse::success(
             'Login berhasil',
@@ -111,5 +128,113 @@ class AuthController extends Controller
         return ApiResponse::success(
             'User berhasil dihapus'
         );
+    }
+
+    public function setup2FA()
+    {
+        $user = Auth::guard('api')->user();
+        $google2fa = app('pragmarx.google2fa');
+
+        $secret = $google2fa->generateSecretKey();
+
+        $user->google2fa_secret = $secret;
+        $user->save();
+
+        $qrCode = $google2fa->getQRCodeInline(
+            config('app.name'),
+            $user->email,
+            $secret
+        );
+
+        return ApiResponse::success('2FA setup berhasil', [
+            'qr_code' => $qrCode,
+            'secret' => $secret,
+        ]);
+    }
+
+    public function enable2FA(Request $request)
+    {
+        $request->validate(['otp' => 'required|string']);
+        $user = Auth::guard('api')->user();
+        $google2fa = app('pragmarx.google2fa');
+
+        if ($google2fa->verifyKey($user->google2fa_secret, $request->otp)) {
+            $user->google2fa_enabled = true;
+            $user->save();
+            return ApiResponse::success('2FA diaktifkan');
+        }
+
+        return ApiResponse::error('OTP salah', 'INVALID_OTP', 422);
+    }
+
+    public function disable2FA(Request $request): JsonResponse
+    {
+        $request->validate([
+            'otp' => 'required|string|digits:6',
+        ]);
+
+        $user = Auth::guard('api')->user();
+
+        if (! $user->has2FAEnabled()) {
+            return ApiResponse::error(
+                message: '2FA belum diaktifkan',
+                code: '2FA_NOT_ENABLED',
+                status: 400
+            );
+        }
+
+        $google2fa = app('pragmarx.google2fa');
+
+        if (! $google2fa->verifyKey($user->google2fa_secret, $request->otp)) {
+            return ApiResponse::error(
+                message: 'OTP salah',
+                code: 'INVALID_OTP',
+                status: 422
+            );
+        }
+
+        $user->google2fa_secret = null;
+        $user->google2fa_enabled = false;
+        $user->save();
+
+        return ApiResponse::success(
+            message: '2FA berhasil dinonaktifkan',
+            data: null
+        );
+    }
+
+    public function verify2FA(Request $request)
+    {
+        $request->validate([
+            'temp_token' => 'required|string',
+            'otp' => 'required|string|digits:6',
+        ]);
+
+        $tempToken = $request->temp_token;
+        $otp = $request->otp;
+
+        $token = Cache::pull('2fa_token_' . $tempToken);
+
+        if (! $token) {
+            return ApiResponse::error('Token sementara invalid atau kadaluarsa', 'INVALID_TEMP_TOKEN', 422);
+        }
+
+        $user = Auth::guard('api')->setToken($token)->user();
+
+        $google2fa = app('pragmarx.google2fa');
+
+        if ($google2fa->verifyKey($user->google2fa_secret, $otp)) {
+            return ApiResponse::success(
+                '2FA terverifikasi, login berhasil',
+                [
+                    'user_id' => $user->id,
+                    'access_token' => $token,
+                    'token_type' => 'bearer',
+                    'expires_in' => auth('api')->factory()->getTTL() * 60
+                ]
+            );
+        }
+
+        return ApiResponse::error('OTP salah', 'INVALID_OTP', 422);
     }
 }
